@@ -1,3 +1,4 @@
+import { positionPhotoToolbarAt } from './photo-toolbar-position';
 import {
   emptyProject,
   validateProject,
@@ -734,16 +735,7 @@ export function startDiary() {
     if (!el) return;
     const rect = el.getBoundingClientRect();
     const topEdge = document.querySelector('.workspace-toolbar')!.getBoundingClientRect().bottom;
-    const visible =
-      rect.bottom > topEdge && rect.top < innerHeight - 42 && rect.right > 0 && rect.left < innerWidth;
-    toolbar.hidden = !visible;
-    if (!visible || innerWidth <= 700) return;
-    const width = toolbar.offsetWidth,
-      height = toolbar.offsetHeight;
-    toolbar.style.left = `${clamp(rect.left + rect.width / 2 - width / 2, 12, innerWidth - width - 12)}px`;
-    const below = rect.bottom + 12;
-    const top = below + height < innerHeight - 48 ? below : rect.top - height - 12;
-    toolbar.style.top = `${clamp(top, topEdge + 8, innerHeight - height - 48)}px`;
+    positionPhotoToolbarAt(toolbar, rect, topEdge);
   }
   const measure = canvasContext(document.createElement('canvas'));
   function syncInlineMetrics() {

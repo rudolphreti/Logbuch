@@ -128,11 +128,23 @@ with sync_playwright() as playwright:
         expect(page.get_by_role("button", name=f"Foto {number} auswählen")).to_be_visible()
 
     # The first frame retains its custom crop through reload and both export paths.
-    zoom = page.get_by_role("spinbutton", name="Zoom in Prozent")
-    rotation = page.get_by_role("spinbutton", name="Drehung in Grad")
+    zoom = page.get_by_role("spinbutton", name="Fotogröße in Prozent")
+    rotation = page.get_by_role("spinbutton", name="Fotodrehung in Grad")
     frame = page.get_by_role("button", name="Foto 1 auswählen")
     frame.click()
+    menu = page.get_by_role("toolbar", name="Werkzeuge für das ausgewählte Foto")
+    expect(menu).to_be_visible()
+    expect(menu.locator("#selected-title")).to_have_text("Foto 01")
+    slider = menu.get_by_role("slider", name="Fotovergrößerung")
+    expect(slider).to_be_visible()
+    slider.press("ArrowRight")
+    expect(zoom).not_to_have_value("100")
+    menu.get_by_role("button", name="Bildausschnitt zurücksetzen").click()
     expect(zoom).to_have_value("100")
+    page.get_by_role("button", name="Bildausschnitt bestätigen").click()
+    expect(menu).to_have_count(0)
+    frame.click()
+    expect(menu).to_be_visible()
     bounds = frame.bounding_box()
     x = bounds["x"] + bounds["width"] / 2
     y = bounds["y"] + bounds["height"] / 2
@@ -186,12 +198,21 @@ with sync_playwright() as playwright:
     assert expected_pngs[0] != expected_pngs[3], "Only the first copy includes the photo"
     rows.first.click()
     frame.click()
-    page.get_by_role("button", name="Ausschnitt zurücksetzen").click()
+    page.get_by_role("button", name="Bildausschnitt zurücksetzen").click()
     expect(zoom).to_have_value("100")
     expect(rotation).to_have_value("0")
     expect(single).to_be_enabled()
     with page.expect_download() as download:
         single.click()
     assert download.value.path().read_bytes() != expected_pngs[0]
+    page.keyboard.press("Escape")
+    expect(menu).to_have_count(0)
+    page.set_viewport_size({"width": 390, "height": 844})
+    frame.scroll_into_view_if_needed()
+    frame.click()
+    expect(menu).to_be_visible()
+    assert menu.evaluate("(element) => getComputedStyle(element).bottom") == "52px"
+    menu.get_by_role("button", name="Bildausschnitt bestätigen").click()
+    expect(menu).to_have_count(0)
     assert not errors, errors
     print("PASS ordered template batches, duplicates, mouse, touch and keyboard reorder, autosave, photo drops, crop gestures and persistence, single PNG and full ZIP export")

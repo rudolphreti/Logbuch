@@ -29,7 +29,9 @@ import {
   type AlbumTemplate,
 } from './album-canvas';
 import { openAlbum, saveAlbum, type AlbumPage, type AlbumProject } from './album-storage';
-import { MAX_PHOTO_ZOOM, normalizeRotation, scalePhotoZoom, type Crop } from './core';
+import type { Crop } from './core';
+import { AlbumPhotoToolbar } from './AlbumPhotoToolbar';
+import { IconSprite } from './IconSprite';
 import { useAlbumCrop } from './album-crop';
 import { imageAsset } from './image-assets';
 import { albumFilename, canvasPNG, downloadAlbumFile, exportAlbumZIP } from './album-export';
@@ -238,6 +240,7 @@ export function Album() {
 
   return (
     <>
+      <IconSprite />
       <ModuleNav current="album" />
       <main
         className="album"
@@ -523,7 +526,7 @@ interface EditorProps {
   pageNumber: number;
   title: string;
   frame: number | undefined;
-  selectFrame(index: number): void;
+  selectFrame(index: number | undefined): void;
   updateCrop(index: number, crop: Crop): void;
   choosePhoto(index: number): void;
   dropPhotos(index: number, files: FileList): void;
@@ -619,11 +622,6 @@ function AlbumEditor({
     return frames.findIndex(({ mask }) => ctx.isPointInPath(mask, x, y));
   }
 
-  const crop = frame === undefined ? defaultCrop : (page.crops?.[frame] ?? defaultCrop);
-  function setCrop(next: Crop) {
-    if (frame !== undefined) updateCrop(frame, next);
-  }
-
   async function download() {
     if (!canvas.current) return;
     try {
@@ -651,6 +649,10 @@ function AlbumEditor({
         ref={stage}
         id="album-stage"
         onPointerDown={gesture.pointerDown}
+        onClick={(event) => {
+          if (event.target === canvas.current && frameAt(event.clientX, event.clientY) < 0)
+            selectFrame(undefined);
+        }}
         onPointerMove={gesture.pointerMove}
         onPointerUp={gesture.pointerEnd}
         onPointerCancel={gesture.pointerEnd}
@@ -688,7 +690,12 @@ function AlbumEditor({
           viewBox={`0 0 ${gridWidth} ${gridHeight}`}
           preserveAspectRatio="none"
         >
-          {template.frames.map((path, index) => page.photos[index] && <path key={index} d={path} />)}
+          {template.frames.map(
+            (path, index) =>
+              page.photos[index] && (
+                <path key={index} d={path} className={frame === index ? 'selected' : undefined} />
+              ),
+          )}
         </svg>
         {dropFrame >= 0 && (
           <svg
@@ -733,7 +740,10 @@ function AlbumEditor({
                     offsetY: (current.offsetY ?? 0) + delta[1],
                   });
                 }}
-                onClick={() => (filled ? selectFrame(index) : choosePhoto(index))}
+                onClick={() => {
+                  selectFrame(filled ? index : undefined);
+                  if (!filled) choosePhoto(index);
+                }}
               >
                 {filled ? index + 1 : '+'}
               </button>
@@ -741,93 +751,18 @@ function AlbumEditor({
           })}
         </div>
       </div>
-      {frame !== undefined && (
-        <div id="album-photo-controls">
-          <button
-            className="button button-light"
-            type="button"
-            aria-label="Foto verkleinern"
-            onClick={() => setCrop({ ...crop, zoom: scalePhotoZoom(crop.zoom, 1 / 1.1) })}
-          >
-            −
-          </button>
-          <label>
-            Zoom (%)
-            <input
-              aria-label="Zoom in Prozent"
-              type="number"
-              min="0"
-              max={MAX_PHOTO_ZOOM * 100}
-              step="any"
-              key={`zoom-${frame}-${crop.zoom}`}
-              defaultValue={Number((crop.zoom * 100).toPrecision(10))}
-              onKeyDown={(event) => {
-                if (event.key === 'Enter') event.currentTarget.blur();
-              }}
-              onBlur={(event) => {
-                const zoom = event.currentTarget.valueAsNumber / 100;
-                if (zoom > 0 && zoom <= MAX_PHOTO_ZOOM) {
-                  if (zoom !== crop.zoom) setCrop({ ...crop, zoom });
-                } else event.currentTarget.value = String(crop.zoom * 100);
-              }}
-            />
-          </label>
-          <button
-            className="button button-light"
-            type="button"
-            aria-label="Foto vergrößern"
-            onClick={() => setCrop({ ...crop, zoom: scalePhotoZoom(crop.zoom, 1.1) })}
-          >
-            +
-          </button>
-          <button
-            className="button button-light"
-            type="button"
-            aria-label="Foto um 90 Grad nach links drehen"
-            onClick={() => setCrop({ ...crop, rotation: normalizeRotation((crop.rotation ?? 0) - 90) })}
-          >
-            ↶
-          </button>
-          <label>
-            Drehung (°)
-            <input
-              aria-label="Drehung in Grad"
-              type="number"
-              step="any"
-              key={`rotation-${frame}-${crop.rotation ?? 0}`}
-              defaultValue={crop.rotation ?? 0}
-              onKeyDown={(event) => {
-                if (event.key === 'Enter') event.currentTarget.blur();
-              }}
-              onBlur={(event) => {
-                const rotation = event.currentTarget.valueAsNumber;
-                event.currentTarget.value = String(
-                  normalizeRotation(Number.isFinite(rotation) ? rotation : (crop.rotation ?? 0)),
-                );
-                if (Number.isFinite(rotation) && normalizeRotation(rotation) !== (crop.rotation ?? 0)) {
-                  setCrop({ ...crop, rotation: normalizeRotation(rotation) });
-                }
-              }}
-            />
-          </label>
-          <button
-            className="button button-light"
-            type="button"
-            aria-label="Foto um 90 Grad nach rechts drehen"
-            onClick={() => setCrop({ ...crop, rotation: normalizeRotation((crop.rotation ?? 0) + 90) })}
-          >
-            ↷
-          </button>
-          <button className="button button-light" type="button" onClick={() => setCrop(defaultCrop)}>
-            Ausschnitt zurücksetzen
-          </button>
-          <button className="button button-light" type="button" onClick={() => choosePhoto(frame)}>
-            Foto austauschen
-          </button>
-          <button className="button button-light" type="button" onClick={() => removePhoto(frame)}>
-            Foto entfernen
-          </button>
-        </div>
+      {frame !== undefined && frames[frame] && page.photos[frame] && (
+        <AlbumPhotoToolbar
+          key={frame}
+          index={frame}
+          frame={frames[frame]}
+          crop={gesture.draft?.index === frame ? gesture.draft.crop : (page.crops?.[frame] ?? defaultCrop)}
+          stage={stage}
+          change={(crop) => updateCrop(frame, crop)}
+          close={() => selectFrame(undefined)}
+          replace={() => choosePhoto(frame)}
+          remove={() => removePhoto(frame)}
+        />
       )}
       {error && <p role="status">{error}</p>}
     </div>
