@@ -34,13 +34,14 @@ export async function openAlbum() {
   }
 }
 
-function decodeAlbum(saved: unknown): AlbumProject {
+function decodeAlbum(saved: unknown, strict = false): AlbumProject {
   if (saved === undefined) return { title: 'Unser Klassenfotoalbum', pages: [] };
   if (
     !saved ||
     typeof saved !== 'object' ||
     !('title' in saved) ||
     typeof saved.title !== 'string' ||
+    (strict && saved.title.length > 80) ||
     !('pages' in saved) ||
     !Array.isArray(saved.pages)
   ) {
@@ -69,7 +70,19 @@ function decodeAlbum(saved: unknown): AlbumProject {
       throw new Error('Ungültige Vorlage oder ungültige Fotos');
     }
     const storedCrops = 'crops' in page && Array.isArray(page.crops) ? page.crops : [];
-    const crops = page.photos.map((_, index) => readCrop(storedCrops[index]));
+    if (
+      strict &&
+      'crops' in page &&
+      (!Array.isArray(page.crops) || page.crops.length !== page.photos.length)
+    ) {
+      throw new Error('Ungültige Bildausschnitte');
+    }
+    const crops = page.photos.map((_, index) => {
+      const value = storedCrops[index];
+      const crop = readCrop(value);
+      if (strict && value != null && !crop) throw new Error('Ungültiger Bildausschnitt');
+      return crop;
+    });
     return { id: crypto.randomUUID(), template: template.name, photos: page.photos, crops };
   });
   return { title: saved.title, pages };
@@ -89,17 +102,36 @@ function readCrop(value: unknown): Crop | null {
   return { zoom, x: 0, y: 0, offsetX, offsetY, rotation };
 }
 
-export function saveAlbum(database: IDBDatabase, { title, pages }: AlbumProject): Promise<void> {
+const albumFormat = 'logbuch-class-album';
+
+function storedAlbum({ title, pages }: AlbumProject) {
+  return { title, pages: pages.map(({ template, photos, crops }) => ({ template, photos, crops })) };
+}
+
+export function encodeAlbumFile(project: AlbumProject): string {
+  return JSON.stringify({ format: albumFormat, version: 1, ...storedAlbum(project) });
+}
+
+export function decodeAlbumFile(text: string): AlbumProject {
+  const data: unknown = JSON.parse(text);
+  if (
+    !data ||
+    typeof data !== 'object' ||
+    !('format' in data) ||
+    data.format !== albumFormat ||
+    !('version' in data) ||
+    data.version !== 1
+  ) {
+    throw new Error('Nicht unterstützte Albumdatei');
+  }
+  return decodeAlbum(data, true);
+}
+
+export function saveAlbum(database: IDBDatabase, project: AlbumProject): Promise<void> {
   return new Promise((resolve, reject) => {
     const transaction = database.transaction('albums', 'readwrite');
     transaction.oncomplete = () => resolve();
     transaction.onabort = () => reject(transaction.error);
-    transaction.objectStore('albums').put(
-      {
-        title,
-        pages: pages.map(({ template, photos, crops }) => ({ template, photos, crops })),
-      },
-      'active',
-    );
+    transaction.objectStore('albums').put(storedAlbum(project), 'active');
   });
 }

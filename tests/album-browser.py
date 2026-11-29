@@ -63,6 +63,7 @@ with sync_playwright() as playwright:
     expect(rows).to_have_text(expected)
     expect(page.locator("#album-storage")).to_have_text("Am Gerät gespeichert")
     page.reload()
+    expect(page.locator("#album-storage")).to_have_text("Am Gerät gespeichert")
     expect(rows).to_have_text(expected)
     handle = page.get_by_role("button", name=f"Seite 2 ziehen: {first}")
     source = handle.bounding_box()
@@ -171,6 +172,7 @@ with sync_playwright() as playwright:
     rotation.press("Enter")
     expect(page.locator("#album-storage")).to_have_text("Am Gerät gespeichert")
     page.reload()
+    expect(page.locator("#album-storage")).to_have_text("Am Gerät gespeichert")
     frame.click()
     expect(zoom).to_have_value("25")
     expect(rotation).to_have_value("45")
@@ -183,6 +185,40 @@ with sync_playwright() as playwright:
         with page.expect_download() as download:
             single.click()
         expected_pngs.append(download.value.path().read_bytes())
+
+    with page.expect_download() as download:
+        page.get_by_role("button", name="Projekt als JSON speichern").click()
+    assert download.value.suggested_filename == "Klasse-4A.json"
+    backup = download.value.path().read_bytes()
+
+    restored = browser.new_page()
+    restored.goto(page.url)
+    import_button = restored.get_by_role("button", name="JSON importieren")
+    with restored.expect_file_chooser() as chooser:
+        import_button.click()
+    chooser.value.set_files({"name": "album.json", "mimeType": "application/json", "buffer": backup})
+    expect(restored.get_by_label("Albumname")).to_have_value("Klasse 4A")
+    expect(restored.locator(".album-page-select")).to_have_text(
+        [f"1. {first}", f"2. {second}", f"3. {second}", f"4. {first}"]
+    )
+    restored.get_by_role("button", name="Foto 1 auswählen").click()
+    expect(restored.get_by_role("spinbutton", name="Fotogröße in Prozent")).to_have_value("25")
+    expect(restored.get_by_role("spinbutton", name="Fotodrehung in Grad")).to_have_value("45")
+    restored_export = restored.get_by_role("button", name="Seite als PNG speichern", exact=True)
+    expect(restored_export).to_be_enabled()
+    with restored.expect_download() as download:
+        restored_export.click()
+    assert download.value.path().read_bytes() == expected_pngs[0]
+
+    with restored.expect_file_chooser() as chooser:
+        import_button.click()
+    chooser.value.set_files({"name": "invalid.json", "mimeType": "application/json", "buffer": b'{}'})
+    expect(restored.get_by_text("Die Datei konnte nicht importiert werden.", exact=False)).to_be_visible()
+    expect(restored.locator(".album-page-select")).to_have_count(4)
+    expect(restored.locator("#album-storage")).to_have_text("Am Gerät gespeichert")
+    restored.reload()
+    expect(restored.get_by_label("Albumname")).to_have_value("Klasse 4A")
+    restored.close()
 
     with page.expect_download() as download:
         zip_button.click()
@@ -215,4 +251,4 @@ with sync_playwright() as playwright:
     menu.get_by_role("button", name="Bildausschnitt bestätigen").click()
     expect(menu).to_have_count(0)
     assert not errors, errors
-    print("PASS ordered template batches, duplicates, mouse, touch and keyboard reorder, autosave, photo drops, crop gestures and persistence, single PNG and full ZIP export")
+    print("PASS ordered template batches, duplicates, mouse, touch and keyboard reorder, autosave, photo drops, crop gestures and persistence, single PNG, full ZIP and editable JSON round trip")

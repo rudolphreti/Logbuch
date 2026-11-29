@@ -28,7 +28,14 @@ import {
   prepareAlbumPhoto,
   type AlbumTemplate,
 } from './album-canvas';
-import { openAlbum, saveAlbum, type AlbumPage, type AlbumProject } from './album-storage';
+import {
+  decodeAlbumFile,
+  encodeAlbumFile,
+  openAlbum,
+  saveAlbum,
+  type AlbumPage,
+  type AlbumProject,
+} from './album-storage';
 import type { Crop } from './core';
 import { AlbumPhotoToolbar } from './AlbumPhotoToolbar';
 import { IconSprite } from './IconSprite';
@@ -47,6 +54,9 @@ export function Album() {
   const [loaded, setLoaded] = useState(false);
   const [storage, setStorage] = useState('Album wird geöffnet …');
   const [message, setMessage] = useState('');
+  const [importing, setImporting] = useState(false);
+  const [projectMessage, setProjectMessage] = useState('');
+  const projectInput = useRef<HTMLInputElement>(null);
   const [exporting, setExporting] = useState(false);
   const [exportMessage, setExportMessage] = useState('');
   const [pageId, setPageId] = useState<string>();
@@ -80,7 +90,7 @@ export function Album() {
           setStorage('Am Gerät gespeichert');
         },
         () => {
-          if (mounted) setStorage('Lokaler Speicher nicht verfügbar. Sichere Seiten als PNG.');
+          if (mounted) setStorage('Lokaler Speicher nicht verfügbar. Sichere dein Projekt als JSON.');
         },
       )
       .finally(() => {
@@ -220,6 +230,51 @@ export function Album() {
     }
   }
 
+  function downloadProject() {
+    const snapshot = projectRef.current;
+    try {
+      const blob = new Blob([encodeAlbumFile(snapshot)], { type: 'application/json' });
+      downloadAlbumFile(blob, `${albumFilename(snapshot.title)}.json`);
+      setProjectMessage('Projekt als JSON gespeichert.');
+    } catch {
+      setProjectMessage('Die JSON-Datei konnte nicht erstellt werden.');
+    }
+  }
+
+  async function importProject(event: ChangeEvent<HTMLInputElement>) {
+    const file = event.currentTarget.files?.[0];
+    event.currentTarget.value = '';
+    if (!file || importing) return;
+    setImporting(true);
+    setProjectMessage('Albumdatei wird geprüft …');
+    try {
+      const next = decodeAlbumFile(await file.text());
+      // Decode images before replacing the current album. Validate one at a time
+      // so large albums do not keep every decoded bitmap in memory.
+      for (const page of next.pages) {
+        for (const photo of page.photos) {
+          if (photo) await loadImage(photo);
+        }
+      }
+      if (
+        projectRef.current.pages.length &&
+        !window.confirm('Das aktuelle Album durch das importierte Projekt ersetzen?')
+      ) {
+        setProjectMessage('Import abgebrochen.');
+        return;
+      }
+      update(next);
+      selectPage(next.pages[0]?.id);
+      setProjectMessage('Album aus JSON geladen.');
+    } catch {
+      setProjectMessage(
+        'Die Datei konnte nicht importiert werden. Wähle ein gültiges Klassenfotoalbum als JSON.',
+      );
+    } finally {
+      setImporting(false);
+    }
+  }
+
   async function downloadAlbum() {
     const snapshot = projectRef.current;
     const total = snapshot.pages.length;
@@ -278,6 +333,40 @@ export function Album() {
               Alle Seiten als PNG-ZIP speichern
             </button>
             <span role="status">{exportMessage}</span>
+          </div>
+          <div className="album-export-all">
+            <div className="album-project-actions">
+              <button
+                type="button"
+                className="button button-light"
+                disabled={!loaded || importing}
+                onClick={() => projectInput.current?.click()}
+              >
+                <svg aria-hidden="true">
+                  <use href="#i-upload" />
+                </svg>{' '}
+                JSON importieren
+              </button>
+              <button
+                type="button"
+                className="button button-light"
+                disabled={!loaded}
+                onClick={downloadProject}
+              >
+                <svg aria-hidden="true">
+                  <use href="#i-download" />
+                </svg>{' '}
+                Projekt als JSON speichern
+              </button>
+            </div>
+            <input
+              type="file"
+              accept="application/json,.json"
+              hidden
+              ref={projectInput}
+              onChange={importProject}
+            />
+            <span role="status">{projectMessage}</span>
           </div>
         </header>
         <div className="album-layout">
