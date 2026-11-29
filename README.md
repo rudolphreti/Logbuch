@@ -4,21 +4,22 @@ Edytor WYSIWYG pirackiego dziennika wykorzystujący **dwa szablony z repozytoriu
 
 ## Uruchomienie
 
-Wymagany Node.js 20 lub nowszy. Brak zależności i kluczy API.
+Aplikacja korzysta z React, TypeScript i Vite. Wymagany Node.js 22.18+ z linii 22 lub Node.js 24+. Aplikacja nie wymaga kluczy API.
 
 ```sh
-cd /workspace/Logbuch
+cd Logbuch
+npm ci
 npm run dev
 ```
 
-Domyślny port: 3000. Inny port: `npm run dev -- --port 5173` lub zmienna `PORT`.
+Domyślny port to 3000. Możesz go zmienić poleceniem `npm run dev -- --port 5173`. `npm start` uruchamia ten sam serwer.
 
 ```sh
 npm test
 npm run build
 ```
 
-`dist/` zawiera statyczną aplikację do dowolnego hostingu HTTP. Do sprawdzenia kompilacji lokalnie: `SERVE_DIST=1 npm start`.
+`dist/` zawiera statyczną aplikację do dowolnego hostingu HTTP. Do sprawdzenia kompilacji lokalnie: `npm run preview`.
 
 ## Produkcja: GitHub Pages + Actions
 
@@ -36,6 +37,10 @@ Jeśli Actions są wyłączone w repozytorium, włącz je w **Settings → Actio
 Nie trzeba dodawać sekretów, serwera Node ani osobnej gałęzi `gh-pages`. Workflow używa wbudowanego `GITHUB_TOKEN` z uprawnieniami do Pages wyłącznie w zadaniu wdrożenia. Aplikacja oraz moduły, arkusz CSS i szablony używają ścieżek względnych, więc działają pod `/Logbuch/`.
 
 Adres produkcyjny ma osobny zapis IndexedDB względem uruchomienia lokalnego. Aby przenieść dotychczasową pracę, wyeksportuj JSON w poprzednim miejscu i zaimportuj go na stronie produkcyjnej.
+
+## Klassenfotoalbum
+
+Dziennik Peeper otwiera się domyślnie. Wybierz **Klassenfotoalbum** z menu, aby dodać strony z 16 szablonów, umieścić zdjęcia w ramkach, zmienić kolejność stron i zapisać je jako PNG. Album i dziennik zapisują się osobno w IndexedDB.
 
 ## Korzystanie
 
@@ -55,7 +60,7 @@ Wyczyszczenie danych witryny, tryb prywatny, zmiana przeglądarki lub adresu mog
 
 ## Architektura i szablony
 
-`templates.js`: współrzędne i wektorowe maski wnętrz dziewięciu ramek oraz obszary tekstowe. Obie strony są rysowane na płótnie 1054 × 1492; maski zdjęć i pola tekstowe używają współrzędnych tego płótna. `core.js`: walidacja projektu i geometria kadrowania. `app.js`: Canvas, IndexedDB, obsługa plików i interfejs. Pliki źródłowe grafik pozostają niezmienione. Dotychczasowe projekty IndexedDB i JSON nadal się wczytują; zdjęcia zachowują numery, a obie strony używają nowego układu ramek.
+`templates.ts`: współrzędne i wektorowe maski wnętrz dziewięciu ramek oraz obszary tekstowe. Obie strony są rysowane na płótnie 1054 × 1492; maski zdjęć i pola tekstowe używają współrzędnych tego płótna. `core.ts`: walidacja projektu i geometria kadrowania. `Diary.tsx` i `Album.tsx` renderują oba edytory. `diary-editor.ts` obsługuje Canvas, gesty, zapis i eksport dziennika. Pliki źródłowe grafik pozostają niezmienione. Dotychczasowe projekty IndexedDB i JSON nadal się wczytują; zdjęcia zachowują numery, a obie strony używają nowego układu ramek.
 
 Testy `npm test` sprawdzają zgodność danych szablonu, kadrowanie i pozycjonowanie zdjęć większych i mniejszych od ramki, przenośność projektu i odrzucanie nieprawidłowego importu.
 

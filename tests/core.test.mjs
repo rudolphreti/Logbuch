@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { emptyProject, validateProject, placement, scalePhotoZoom } from '../core.js';
-import { frames, fields } from '../templates.js';
+import { emptyProject, validateProject, placement, scalePhotoZoom } from '../core.ts';
+import { frames, fields } from '../templates.ts';
 
 test('the supplied two-page template contains exactly nine photo frames', () => {
   assert.equal(frames.length, 9);
@@ -62,7 +62,7 @@ test('malformed projects and remote image references are rejected', () => {
 });
 
 test('free movement works at cover size and beyond the former crop limits', async () => {
-  const {transformPhoto} = await import('../core.js');
+  const {transformPhoto} = await import('../core.ts');
   const box = {x:10,y:20,w:300,h:200};
   const original = {src:'data:image/png;base64,YQ==',name:'photo',zoom:1,x:0,y:0};
   const moved = transformPhoto(900,600,box,original,1,{x:0,y:0},{x:700,y:-500});
@@ -75,7 +75,7 @@ test('free movement works at cover size and beyond the former crop limits', asyn
   }
 });
 test('pinch preserves the image point under the moving midpoint', async () => {
-  const {transformPhoto} = await import('../core.js');
+  const {transformPhoto} = await import('../core.ts');
   const box={x:0,y:0,w:300,h:200}, photo={zoom:1,x:.4,y:-.3};
   const before=placement(1600,900,box,photo);
   const from={x:80,y:70},to={x:120,y:95};
@@ -85,7 +85,7 @@ test('pinch preserves the image point under the moving midpoint', async () => {
   assert.ok(Math.abs((from.y-before.y)/before.h-(to.y-after.y)/after.h)<1e-12);
 });
 test('wheel zoom is gentle and normalizes pixel, line and page deltas', async () => {
-  const {wheelZoomFactor} = await import('../core.js');
+  const {wheelZoomFactor} = await import('../core.ts');
   assert.ok(wheelZoomFactor(120)>.95);
   assert.equal(wheelZoomFactor(16),wheelZoomFactor(1,1));
   assert.equal(wheelZoomFactor(800),wheelZoomFactor(1,2));
@@ -94,7 +94,7 @@ test('wheel zoom is gentle and normalizes pixel, line and page deltas', async ()
 
 
 test('rotation, scale and translation keep the same image point under the gesture', async () => {
-  const {transformPhoto} = await import('../core.js');
+  const {transformPhoto} = await import('../core.ts');
   const box={x:20,y:30,w:300,h:200},photo={zoom:1.3,x:.2,y:-.3,rotation:25};
   const from={x:80,y:60},to={x:110,y:95};
   const before=placement(900,600,box,photo);

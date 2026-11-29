@@ -1,0 +1,87 @@
+import { albumTemplates } from './album-templates';
+
+interface SavedPage {
+  template: string;
+  photos: (string | null)[];
+}
+export interface AlbumPage extends SavedPage {
+  id: string;
+}
+export interface AlbumProject {
+  title: string;
+  pages: AlbumPage[];
+}
+
+function resultOf<T>(request: IDBRequest<T>): Promise<T> {
+  return new Promise((resolve, reject) => {
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error);
+  });
+}
+
+export async function openAlbum() {
+  const request = indexedDB.open('logbuch-class-album', 1);
+  request.onupgradeneeded = () => request.result.createObjectStore('albums');
+  const database = await resultOf(request);
+  try {
+    const saved = await resultOf<unknown>(database.transaction('albums').objectStore('albums').get('active'));
+    return { database, project: decodeAlbum(saved) };
+  } catch (error) {
+    database.close();
+    throw error;
+  }
+}
+
+function decodeAlbum(saved: unknown): AlbumProject {
+  if (saved === undefined) return { title: 'Unser Klassenfotoalbum', pages: [] };
+  if (
+    !saved ||
+    typeof saved !== 'object' ||
+    !('title' in saved) ||
+    typeof saved.title !== 'string' ||
+    !('pages' in saved) ||
+    !Array.isArray(saved.pages)
+  ) {
+    throw new Error('Ungültiges gespeichertes Album');
+  }
+  const pages = saved.pages.map((page: unknown): AlbumPage => {
+    if (
+      !page ||
+      typeof page !== 'object' ||
+      !('template' in page) ||
+      typeof page.template !== 'string' ||
+      !('photos' in page) ||
+      !Array.isArray(page.photos)
+    ) {
+      throw new Error('Ungültige gespeicherte Albumseite');
+    }
+    const template = albumTemplates.find((candidate) => candidate.name === page.template);
+    if (
+      !template ||
+      template.frames.length !== page.photos.length ||
+      !page.photos.every(
+        (photo: unknown) =>
+          photo === null || (typeof photo === 'string' && photo.startsWith('data:image/jpeg;base64,')),
+      )
+    ) {
+      throw new Error('Ungültige Vorlage oder ungültige Fotos');
+    }
+    return { id: crypto.randomUUID(), template: template.name, photos: page.photos };
+  });
+  return { title: saved.title, pages };
+}
+
+export function saveAlbum(database: IDBDatabase, { title, pages }: AlbumProject): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const transaction = database.transaction('albums', 'readwrite');
+    transaction.oncomplete = () => resolve();
+    transaction.onabort = () => reject(transaction.error);
+    transaction.objectStore('albums').put(
+      {
+        title,
+        pages: pages.map(({ template, photos }) => ({ template, photos })),
+      },
+      'active',
+    );
+  });
+}
