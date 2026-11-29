@@ -94,6 +94,39 @@ with sync_playwright() as playwright:
         page.get_by_role("button", name="Foto 1 hinzufügen").click()
     chooser.value.set_files({"name": "photo.png", "mimeType": "image/png", "buffer": b64decode(photo)})
     expect(page.get_by_role("button", name="Foto 1 auswählen")).to_be_visible()
+    stage = page.locator("#album-stage")
+    for number, label in [(1, "auswählen"), (2, "hinzufügen")]:
+        button = page.get_by_role("button", name=f"Foto {number} {label}")
+        bounds = button.bounding_box()
+        # Drop beyond the central button, inside the actual photo opening.
+        x = bounds["x"] + bounds["width"] / 2 + 27
+        y = bounds["y"] + bounds["height"] / 2
+        data = page.evaluate_handle("""() => {
+          const canvas = document.createElement('canvas');
+          canvas.width = canvas.height = 10;
+          const ctx = canvas.getContext('2d');
+          ctx.fillStyle = '#0000ff';
+          ctx.fillRect(0, 0, 10, 10);
+          const bytes = Uint8Array.from(atob(canvas.toDataURL().split(',')[1]), c => c.charCodeAt(0));
+          const transfer = new DataTransfer();
+          transfer.items.add(new File([bytes], 'drop.png', {type: 'image/png'}));
+          return transfer;
+        }""")
+        event = {"dataTransfer": data, "clientX": x, "clientY": y}
+        stage.dispatch_event("dragover", event)
+        expect(stage.locator(".album-drop-preview")).to_have_count(1)
+        stage.dispatch_event("drop", event)
+        expect(stage.locator(".album-drop-preview")).to_have_count(0)
+        page.wait_for_function("""({x, y}) => {
+          const canvas = document.querySelector('#album-canvas');
+          const rect = canvas.getBoundingClientRect();
+          const [r, g, b] = canvas.getContext('2d').getImageData(
+            (x - rect.left) / rect.width * canvas.width,
+            (y - rect.top) / rect.height * canvas.height, 1, 1).data;
+          return r < 5 && g < 5 && b > 245;
+        }""", arg={"x": x, "y": y})
+        expect(page.get_by_role("button", name=f"Foto {number} auswählen")).to_be_visible()
+
     single = page.get_by_role("button", name="Seite als PNG speichern", exact=True)
     expected_pngs = []
     for row in rows.all():
@@ -116,4 +149,4 @@ with sync_playwright() as playwright:
             assert struct.unpack(">II", png[16:24]) == (1054, 1492)
     assert expected_pngs[0] != expected_pngs[3], "Only the first copy includes the photo"
     assert not errors, errors
-    print("PASS ordered template batches, duplicates, mouse, touch and keyboard reorder, autosave, single PNG and full ZIP export")
+    print("PASS ordered template batches, duplicates, mouse, touch and keyboard reorder, autosave, photo drops, single PNG and full ZIP export")

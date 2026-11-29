@@ -15,7 +15,7 @@ import {
   verticalListSortingStrategy,
 } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
-import { useEffect, useLayoutEffect, useRef, useState, type ChangeEvent } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type ChangeEvent, type DragEvent } from 'react';
 import { ModuleNav } from './ModuleNav';
 import { albumTemplates } from './album-templates';
 import {
@@ -165,11 +165,19 @@ export function Album() {
     });
   }
 
-  async function receivePhoto(event: ChangeEvent<HTMLInputElement>) {
+  function receivePhoto(event: ChangeEvent<HTMLInputElement>) {
     const file = event.currentTarget.files?.[0];
     event.currentTarget.value = '';
     const target = upload.current;
-    if (!file || !target || pendingPhoto.current) return;
+    upload.current = null;
+    if (file && target) void putPhoto(file, target);
+  }
+
+  async function putPhoto(file: File, target: { pageId: string; frame: number }) {
+    if (pendingPhoto.current) {
+      setMessage('Warte, bis das aktuelle Foto eingefügt wurde.');
+      return;
+    }
     setMessage('');
     if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type) || file.size > 30 * 1024 * 1024) {
       setMessage('Wähle ein JPG-, PNG- oder WebP-Foto mit höchstens 30 MB.');
@@ -207,7 +215,15 @@ export function Album() {
   return (
     <>
       <ModuleNav current="album" />
-      <main className="album">
+      <main
+        className="album"
+        onDragOver={(event) => {
+          if (event.dataTransfer.types.includes('Files')) event.preventDefault();
+        }}
+        onDrop={(event) => {
+          if (event.dataTransfer.types.includes('Files')) event.preventDefault();
+        }}
+      >
         <header className="album-heading">
           <div>
             <h1>Klassenfotoalbum</h1>
@@ -310,6 +326,10 @@ export function Album() {
                 frame={frame}
                 selectFrame={setFrame}
                 choosePhoto={choosePhoto}
+                dropPhotos={(index, files) => {
+                  if (files.length === 1) void putPhoto(files[0], { pageId: active.id, frame: index });
+                  else if (files.length > 1) setMessage('Ziehe jeweils ein Foto in einen Rahmen.');
+                }}
                 removePhoto={(index) => {
                   updatePhoto(active.id, index, null);
                   setFrame(undefined);
@@ -480,12 +500,23 @@ interface EditorProps {
   frame: number | undefined;
   selectFrame(index: number): void;
   choosePhoto(index: number): void;
+  dropPhotos(index: number, files: FileList): void;
   removePhoto(index: number): void;
 }
 
-function AlbumEditor({ page, pageNumber, title, frame, selectFrame, choosePhoto, removePhoto }: EditorProps) {
+function AlbumEditor({
+  page,
+  pageNumber,
+  title,
+  frame,
+  selectFrame,
+  choosePhoto,
+  dropPhotos,
+  removePhoto,
+}: EditorProps) {
   const template = templates.get(page.template)!;
   const canvas = useRef<HTMLCanvasElement>(null);
+  const [dropFrame, setDropFrame] = useState(-1);
   const [frames, setFrames] = useState<ReturnType<typeof frameGeometry>>([]);
   const [painted, setPainted] = useState<AlbumPage>();
   const [error, setError] = useState('');
@@ -504,6 +535,15 @@ function AlbumEditor({ page, pageNumber, title, frame, selectFrame, choosePhoto,
     );
     return () => controller.abort();
   }, [page, template]);
+
+  function frameAt(event: DragEvent<HTMLDivElement>) {
+    const ctx = canvas.current?.getContext('2d');
+    if (!ctx) return -1;
+    const bounds = event.currentTarget.getBoundingClientRect();
+    const x = ((event.clientX - bounds.left) / bounds.width) * gridWidth;
+    const y = ((event.clientY - bounds.top) / bounds.height) * gridHeight;
+    return frames.findIndex(({ mask }) => ctx.isPointInPath(mask, x, y));
+  }
 
   async function download() {
     if (!canvas.current) return;
@@ -528,7 +568,28 @@ function AlbumEditor({ page, pageNumber, title, frame, selectFrame, choosePhoto,
           Seite als PNG speichern
         </button>
       </div>
-      <div id="album-stage" className="page-surface">
+      <div
+        id="album-stage"
+        className="page-surface"
+        onDragOver={(event) => {
+          if (!event.dataTransfer.types.includes('Files')) return;
+          event.preventDefault();
+          const index = frameAt(event);
+          event.dataTransfer.dropEffect = index < 0 ? 'none' : 'copy';
+          setDropFrame(index);
+        }}
+        onDragLeave={(event) => {
+          if (!(event.relatedTarget instanceof Node) || !event.currentTarget.contains(event.relatedTarget)) {
+            setDropFrame(-1);
+          }
+        }}
+        onDrop={(event) => {
+          event.preventDefault();
+          setDropFrame(-1);
+          const index = frameAt(event);
+          if (index >= 0) dropPhotos(index, event.dataTransfer.files);
+        }}
+      >
         <canvas
           id="album-canvas"
           ref={canvas}
@@ -536,6 +597,16 @@ function AlbumEditor({ page, pageNumber, title, frame, selectFrame, choosePhoto,
           height={1492}
           aria-label="Vorschau der Albumseite"
         />
+        {dropFrame >= 0 && (
+          <svg
+            className="album-drop-preview"
+            aria-hidden="true"
+            viewBox={`0 0 ${gridWidth} ${gridHeight}`}
+            preserveAspectRatio="none"
+          >
+            <path d={template.frames[dropFrame]} />
+          </svg>
+        )}
         <div className="page-overlays">
           {frames.map((box, index) => {
             const filled = Boolean(page.photos[index]);
