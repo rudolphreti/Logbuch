@@ -1,3 +1,20 @@
+import {
+  closestCenter,
+  DndContext,
+  KeyboardSensor,
+  PointerSensor,
+  pointerWithin,
+  useSensor,
+  useSensors,
+} from '@dnd-kit/core';
+import {
+  arrayMove,
+  SortableContext,
+  sortableKeyboardCoordinates,
+  useSortable,
+  verticalListSortingStrategy,
+} from '@dnd-kit/sortable';
+import { CSS } from '@dnd-kit/utilities';
 import { useEffect, useLayoutEffect, useRef, useState, type ChangeEvent } from 'react';
 import { ModuleNav } from './ModuleNav';
 import { albumTemplates } from './album-templates';
@@ -27,6 +44,11 @@ export function Album() {
   const activePageId = useRef<string>(undefined);
   const [frame, setFrame] = useState<number>();
   const picker = useRef<HTMLDialogElement>(null);
+  const [queuedPages, setQueuedPages] = useState<AlbumPage[]>([]);
+  const sensors = useSensors(
+    useSensor(PointerSensor, { activationConstraint: { distance: 6 } }),
+    useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
+  );
   const fileInput = useRef<HTMLInputElement>(null);
   const upload = useRef<{ pageId: string; frame: number }>(null);
   const pendingPhoto = useRef(false);
@@ -86,22 +108,29 @@ export function Album() {
     setMessage('');
   }
 
-  function addPage(template: AlbumTemplate) {
+  function queuePage(template: AlbumTemplate) {
     const page = {
       id: crypto.randomUUID(),
       template: template.name,
       photos: Array<null>(template.frames.length).fill(null),
     };
-    update({ ...project, pages: [...project.pages, page] });
-    picker.current?.close();
-    selectPage(page.id);
+    setQueuedPages((pages) => [...pages, page]);
   }
 
-  function movePage(index: number, direction: number) {
-    const pages = [...project.pages];
-    const next = index + direction;
-    [pages[index], pages[next]] = [pages[next], pages[index]];
-    update({ ...project, pages });
+  function addQueuedPages() {
+    const first = queuedPages[0];
+    if (!first) return;
+    const current = projectRef.current;
+    update({ ...current, pages: [...current.pages, ...queuedPages] });
+    picker.current?.close();
+    selectPage(first.id);
+  }
+
+  function movePage(from: number, to: number) {
+    const current = projectRef.current;
+    if (from === to || from < 0 || to < 0 || from >= current.pages.length || to >= current.pages.length)
+      return;
+    update({ ...current, pages: arrayMove(current.pages, from, to) });
   }
 
   function removePage(index: number) {
@@ -186,51 +215,56 @@ export function Album() {
                 disabled={!loaded}
                 onClick={() => picker.current?.showModal()}
               >
-                Seite hinzufügen
+                Seiten hinzufügen
               </button>
             </div>
-            <ol id="album-pages">
-              {project.pages.map((page, index) => (
-                <li key={page.id}>
-                  <button
-                    type="button"
-                    className="album-page-select"
-                    aria-current={page.id === pageId || undefined}
-                    onClick={() => selectPage(page.id)}
-                  >
-                    {index + 1}. {page.template}
-                  </button>
-                  <div className="album-page-actions">
-                    <button
-                      type="button"
-                      className="button button-light"
-                      disabled={index === 0}
-                      aria-label={`Seite ${index + 1} nach oben verschieben`}
-                      onClick={() => movePage(index, -1)}
-                    >
-                      ↑
-                    </button>
-                    <button
-                      type="button"
-                      className="button button-light"
-                      disabled={index === project.pages.length - 1}
-                      aria-label={`Seite ${index + 1} nach unten verschieben`}
-                      onClick={() => movePage(index, 1)}
-                    >
-                      ↓
-                    </button>
-                    <button
-                      type="button"
-                      className="button button-light"
-                      aria-label={`Seite ${index + 1} entfernen`}
-                      onClick={() => removePage(index)}
-                    >
-                      Entfernen
-                    </button>
-                  </div>
-                </li>
-              ))}
-            </ol>
+            <DndContext
+              sensors={sensors}
+              collisionDetection={(args) => (args.pointerCoordinates ? pointerWithin(args) : closestCenter(args))}
+              accessibility={{
+                screenReaderInstructions: {
+                  draggable:
+                    'Mit der Leertaste aufnehmen, mit den Pfeiltasten verschieben, mit der Leertaste ablegen oder mit Escape abbrechen.',
+                },
+                announcements: {
+                  onDragStart: () => 'Seite aufgenommen.',
+                  onDragOver: ({ over }) =>
+                    over
+                      ? `Position ${project.pages.findIndex((page) => page.id === over.id) + 1}.`
+                      : undefined,
+                  onDragEnd: () => 'Seite abgelegt.',
+                  onDragCancel: () => 'Verschieben abgebrochen.',
+                },
+              }}
+              onDragEnd={({ active, over }) => {
+                if (!over) return;
+                const pages = projectRef.current.pages;
+                movePage(
+                  pages.findIndex((page) => page.id === active.id),
+                  pages.findIndex((page) => page.id === over.id),
+                );
+              }}
+            >
+              <SortableContext
+                items={project.pages.map(({ id }) => id)}
+                strategy={verticalListSortingStrategy}
+              >
+                <ol id="album-pages">
+                  {project.pages.map((page, index) => (
+                    <SortableAlbumPage
+                      key={page.id}
+                      page={page}
+                      index={index}
+                      count={project.pages.length}
+                      selected={page.id === pageId}
+                      select={() => selectPage(page.id)}
+                      move={(direction) => movePage(index, index + direction)}
+                      remove={() => removePage(index)}
+                    />
+                  ))}
+                </ol>
+              </SortableContext>
+            </DndContext>
           </aside>
           <section className="album-editor" aria-label="Albumseite bearbeiten">
             {active ? (
@@ -249,7 +283,7 @@ export function Album() {
               />
             ) : (
               <div id="album-empty">
-                <h2>Wähle eine Vorlage für deine erste Seite</h2>
+                <h2>Wähle Vorlagen für deine Albumseiten</h2>
                 <button
                   className="button button-primary"
                   type="button"
@@ -274,12 +308,46 @@ export function Album() {
           onChange={receivePhoto}
         />
       </main>
-      <dialog id="album-picker" ref={picker} aria-labelledby="album-picker-title">
+      <dialog
+        id="album-picker"
+        ref={picker}
+        aria-labelledby="album-picker-title"
+        onClose={() => setQueuedPages([])}
+      >
         <div className="album-section-heading">
           <h2 id="album-picker-title">Seitenvorlage auswählen</h2>
           <form method="dialog">
-            <button className="button button-light">Schließen</button>
+            <button className="button button-light">Abbrechen</button>
           </form>
+        </div>
+        <p>Wähle Vorlagen in der gewünschten Reihenfolge. Du kannst dieselbe Vorlage mehrfach wählen.</p>
+        {queuedPages.length > 0 && (
+          <ol className="album-template-queue" aria-label="Ausgewählte Seiten">
+            {queuedPages.map((page, index) => (
+              <li key={page.id}>
+                <span>{page.template}</span>
+                <button
+                  type="button"
+                  className="button button-light"
+                  aria-label={`Auswahl ${index + 1} entfernen: ${page.template}`}
+                  onClick={() => setQueuedPages((pages) => pages.filter(({ id }) => id !== page.id))}
+                >
+                  Entfernen
+                </button>
+              </li>
+            ))}
+          </ol>
+        )}
+        <div className="album-picker-actions">
+          <span role="status">{queuedPages.length} ausgewählt</span>
+          <button
+            type="button"
+            className="button button-primary"
+            disabled={!queuedPages.length}
+            onClick={addQueuedPages}
+          >
+            {queuedPages.length === 1 ? '1 Seite hinzufügen' : `${queuedPages.length} Seiten hinzufügen`}
+          </button>
         </div>
         <div id="album-templates">
           {albumTemplates.map((template) => (
@@ -287,7 +355,7 @@ export function Album() {
               key={template.file}
               className="album-template"
               type="button"
-              onClick={() => addPage(template)}
+              onClick={() => queuePage(template)}
             >
               <img src={imageAsset(template.file)} loading="lazy" alt="" width={1054} height={1492} />
               {template.name}
@@ -296,6 +364,78 @@ export function Album() {
         </div>
       </dialog>
     </>
+  );
+}
+
+interface SortableAlbumPageProps {
+  page: AlbumPage;
+  index: number;
+  count: number;
+  selected: boolean;
+  select(): void;
+  move(direction: number): void;
+  remove(): void;
+}
+
+function SortableAlbumPage({ page, index, count, selected, select, move, remove }: SortableAlbumPageProps) {
+  const { attributes, listeners, setNodeRef, setActivatorNodeRef, transform, transition, isDragging } =
+    useSortable({ id: page.id, disabled: count < 2 });
+  return (
+    <li
+      ref={setNodeRef}
+      className={isDragging ? 'album-page-dragging' : undefined}
+      style={{ transform: CSS.Transform.toString(transform), transition }}
+    >
+      <div className="album-page-row">
+        <button
+          ref={setActivatorNodeRef}
+          className="button button-light album-page-handle"
+          type="button"
+          {...attributes}
+          {...listeners}
+          disabled={count < 2}
+          aria-label={`Seite ${index + 1} ziehen: ${page.template}`}
+        >
+          <span aria-hidden="true">⠿</span>
+        </button>
+        <button
+          type="button"
+          className="album-page-select"
+          aria-current={selected || undefined}
+          onClick={select}
+        >
+          {index + 1}. {page.template}
+        </button>
+      </div>
+      <div className="album-page-actions">
+        <button
+          type="button"
+          className="button button-light"
+          disabled={index === 0}
+          aria-label={`Seite ${index + 1} nach oben verschieben`}
+          onClick={() => move(-1)}
+        >
+          ↑
+        </button>
+        <button
+          type="button"
+          className="button button-light"
+          disabled={index === count - 1}
+          aria-label={`Seite ${index + 1} nach unten verschieben`}
+          onClick={() => move(1)}
+        >
+          ↓
+        </button>
+        <button
+          type="button"
+          className="button button-light"
+          aria-label={`Seite ${index + 1} entfernen`}
+          onClick={remove}
+        >
+          Entfernen
+        </button>
+      </div>
+    </li>
   );
 }
 

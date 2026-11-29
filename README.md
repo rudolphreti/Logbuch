@@ -40,7 +40,7 @@ Adres produkcyjny ma osobny zapis IndexedDB względem uruchomienia lokalnego. Ab
 
 ## Klassenfotoalbum
 
-Dziennik Peeper otwiera się domyślnie. Wybierz **Klassenfotoalbum** z menu, aby dodać strony z 16 szablonów, umieścić zdjęcia w ramkach, zmienić kolejność stron i zapisać je jako PNG. Album i dziennik zapisują się osobno w IndexedDB.
+Dziennik Peeper otwiera się domyślnie. Wybierz **Klassenfotoalbum** z menu, aby dodać kilka stron naraz z 16 szablonów. Klikaj szablony w wybranej kolejności, także wielokrotnie, a następnie zatwierdź wybór. Gotowe strony możesz przeciągać za uchwyt lub przesuwać strzałkami, wypełniać zdjęciami i zapisywać jako PNG. Album i dziennik zapisują się osobno w IndexedDB. Przy uruchomionej aplikacji `python3 tests/album-browser.py` sprawdza wybór szablonów i zmianę kolejności w Chromium z Playwright.
 
 ## Korzystanie
 

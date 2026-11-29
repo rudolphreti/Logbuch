@@ -48,3 +48,14 @@
 .album-template:hover{background:#e7eddc}
 .album-template img{display:block;width:100%;height:auto}
 @media(max-width:700px){.album-layout{grid-template-columns:minmax(0,1fr)}.album-sidebar{order:1}}
+
+.album-page-row{display:flex;align-items:center;gap:6px}
+.album-page-handle{flex:none;min-width:36px;touch-action:none;cursor:grab;font-size:18px}
+.album-page-handle:active{cursor:grabbing}
+.album-page-dragging{position:relative;z-index:1;background:#fdfcf9;box-shadow:0 4px 12px #35402f26}
+#album-picker>p{margin:10px 0;color:inherit}
+.album-template-queue{max-height:24vh;overflow:auto;margin:12px 0;padding-left:30px;font-size:13px}
+.album-template-queue li{padding:4px 0}
+.album-template-queue button{margin-left:8px}
+.album-picker-actions{position:sticky;top:-1px;z-index:1;display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 0;background:#fffefa;font-size:13px}
+@media(pointer:coarse){.album-page-handle{min-width:44px;min-height:44px}}
