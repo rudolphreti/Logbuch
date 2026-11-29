@@ -43,7 +43,7 @@ export async function exportAlbumZIP(
     for (const [index, page] of pages.entries()) {
       const template = templates.get(page.template);
       if (!template) throw new Error('Album template unavailable');
-      await paintAlbumPage(canvas, template, page.photos);
+      await paintAlbumPage(canvas, template, page.photos, page.crops);
       const png = await canvasPNG(canvas);
       const number = String(index + 1).padStart(digits, '0');
       const entry = new ZipPassThrough(`${name}-seite-${number}.png`);

@@ -127,6 +127,42 @@ with sync_playwright() as playwright:
         }""", arg={"x": x, "y": y})
         expect(page.get_by_role("button", name=f"Foto {number} auswählen")).to_be_visible()
 
+    # The first frame retains its custom crop through reload and both export paths.
+    zoom = page.get_by_role("spinbutton", name="Zoom in Prozent")
+    rotation = page.get_by_role("spinbutton", name="Drehung in Grad")
+    frame = page.get_by_role("button", name="Foto 1 auswählen")
+    frame.click()
+    expect(zoom).to_have_value("100")
+    bounds = frame.bounding_box()
+    x = bounds["x"] + bounds["width"] / 2
+    y = bounds["y"] + bounds["height"] / 2
+    page.mouse.move(x, y)
+    page.mouse.wheel(0, -120)
+    expect(zoom).not_to_have_value("100")
+    page.mouse.down()
+    page.mouse.move(x + 40, y + 16, steps=5)
+    page.mouse.up()
+
+    # A real two-finger gesture changes both scale and rotation.
+    cdp.send("Input.dispatchTouchEvent", {"type": "touchStart", "touchPoints": [
+        {"x": x - 15, "y": y, "id": 1}, {"x": x + 15, "y": y, "id": 2},
+    ]})
+    cdp.send("Input.dispatchTouchEvent", {"type": "touchMove", "touchPoints": [
+        {"x": x - 28, "y": y - 10, "id": 1}, {"x": x + 28, "y": y + 10, "id": 2},
+    ]})
+    cdp.send("Input.dispatchTouchEvent", {"type": "touchEnd", "touchPoints": []})
+    expect(rotation).not_to_have_value("0")
+
+    zoom.fill("25")
+    zoom.press("Enter")
+    rotation.fill("45")
+    rotation.press("Enter")
+    expect(page.locator("#album-storage")).to_have_text("Am Gerät gespeichert")
+    page.reload()
+    frame.click()
+    expect(zoom).to_have_value("25")
+    expect(rotation).to_have_value("45")
+
     single = page.get_by_role("button", name="Seite als PNG speichern", exact=True)
     expected_pngs = []
     for row in rows.all():
@@ -148,5 +184,14 @@ with sync_playwright() as playwright:
             assert png[:8] == b"\x89PNG\r\n\x1a\n"
             assert struct.unpack(">II", png[16:24]) == (1054, 1492)
     assert expected_pngs[0] != expected_pngs[3], "Only the first copy includes the photo"
+    rows.first.click()
+    frame.click()
+    page.get_by_role("button", name="Ausschnitt zurücksetzen").click()
+    expect(zoom).to_have_value("100")
+    expect(rotation).to_have_value("0")
+    expect(single).to_be_enabled()
+    with page.expect_download() as download:
+        single.click()
+    assert download.value.path().read_bytes() != expected_pngs[0]
     assert not errors, errors
-    print("PASS ordered template batches, duplicates, mouse, touch and keyboard reorder, autosave, photo drops, single PNG and full ZIP export")
+    print("PASS ordered template batches, duplicates, mouse, touch and keyboard reorder, autosave, photo drops, crop gestures and persistence, single PNG and full ZIP export")

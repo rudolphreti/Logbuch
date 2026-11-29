@@ -1,4 +1,4 @@
-import { placement, type Box } from './core.ts';
+import { placement, type Box, type Crop } from './core.ts';
 import { imageAsset } from './image-assets';
 import type { albumTemplates } from './album-templates';
 
@@ -6,6 +6,8 @@ export type AlbumTemplate = (typeof albumTemplates)[number];
 interface Frame extends Box {
   mask: Path2D;
 }
+
+export const defaultCrop: Crop = { zoom: 1, x: 0, y: 0 };
 
 export const gridWidth = 158;
 export const gridHeight = 223;
@@ -34,7 +36,7 @@ export function frameGeometry(template: AlbumTemplate): Frame[] {
   }
 }
 
-async function loadImage(source: string) {
+export async function loadImage(source: string) {
   const image = new Image();
   image.src = source;
   await image.decode();
@@ -45,26 +47,33 @@ export async function paintAlbumPage(
   canvas: HTMLCanvasElement,
   template: AlbumTemplate,
   sources: readonly (string | null)[],
+  crops?: readonly (Crop | null)[],
   signal?: AbortSignal,
+  cachedImage = loadImage,
 ) {
   const ctx = canvas.getContext('2d');
   if (!ctx) throw new Error('Canvas ist nicht verfügbar');
-  ctx.clearRect(0, 0, canvas.width, canvas.height);
   const [background, ...photos] = await Promise.all([
-    loadImage(imageAsset(template.file)),
-    ...sources.map((source) => (source ? loadImage(source) : null)),
+    cachedImage(imageAsset(template.file)),
+    ...sources.map((source) => (source ? cachedImage(source) : null)),
   ]);
   if (signal?.aborted) return;
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
   ctx.drawImage(background, 0, 0, canvas.width, canvas.height);
   ctx.save();
   ctx.scale(canvas.width / gridWidth, canvas.height / gridHeight);
   frameGeometry(template).forEach((frame, index) => {
     const image = photos[index];
     if (!image) return;
-    const { x, y, w, h } = placement(image.naturalWidth, image.naturalHeight, frame, { zoom: 1, x: 0, y: 0 });
+    const crop = crops?.[index] ?? defaultCrop;
+    const { x, y, w, h } = placement(image.naturalWidth, image.naturalHeight, frame, crop);
     ctx.save();
     ctx.clip(frame.mask);
-    ctx.drawImage(image, x, y, w, h);
+    ctx.fillStyle = '#fff';
+    ctx.fillRect(frame.x, frame.y, frame.w, frame.h);
+    ctx.translate(x + w / 2, y + h / 2);
+    ctx.rotate(((crop.rotation ?? 0) * Math.PI) / 180);
+    ctx.drawImage(image, -w / 2, -h / 2, w, h);
     ctx.restore();
   });
   ctx.restore();

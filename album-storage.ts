@@ -1,8 +1,10 @@
+import { MAX_PHOTO_ZOOM, type Crop } from './core';
 import { albumTemplates } from './album-templates';
 
 interface SavedPage {
   template: string;
   photos: (string | null)[];
+  crops?: (Crop | null)[];
 }
 export interface AlbumPage extends SavedPage {
   id: string;
@@ -66,9 +68,25 @@ function decodeAlbum(saved: unknown): AlbumProject {
     ) {
       throw new Error('Ungültige Vorlage oder ungültige Fotos');
     }
-    return { id: crypto.randomUUID(), template: template.name, photos: page.photos };
+    const storedCrops = 'crops' in page && Array.isArray(page.crops) ? page.crops : [];
+    const crops = page.photos.map((_, index) => readCrop(storedCrops[index]));
+    return { id: crypto.randomUUID(), template: template.name, photos: page.photos, crops };
   });
   return { title: saved.title, pages };
+}
+
+function readCrop(value: unknown): Crop | null {
+  if (!value || typeof value !== 'object') return null;
+  const { zoom, offsetX, offsetY, rotation } = value as Partial<Crop>;
+  if (
+    typeof zoom !== 'number' ||
+    !Number.isFinite(zoom) ||
+    zoom <= 0 ||
+    zoom > MAX_PHOTO_ZOOM ||
+    ![offsetX, offsetY, rotation].every((part) => part === undefined || Number.isFinite(part))
+  )
+    return null;
+  return { zoom, x: 0, y: 0, offsetX, offsetY, rotation };
 }
 
 export function saveAlbum(database: IDBDatabase, { title, pages }: AlbumProject): Promise<void> {
@@ -79,7 +97,7 @@ export function saveAlbum(database: IDBDatabase, { title, pages }: AlbumProject)
     transaction.objectStore('albums').put(
       {
         title,
-        pages: pages.map(({ template, photos }) => ({ template, photos })),
+        pages: pages.map(({ template, photos, crops }) => ({ template, photos, crops })),
       },
       'active',
     );
