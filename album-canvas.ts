@@ -45,7 +45,7 @@ export async function paintAlbumPage(
   canvas: HTMLCanvasElement,
   template: AlbumTemplate,
   sources: readonly (string | null)[],
-  signal: AbortSignal,
+  signal?: AbortSignal,
 ) {
   const ctx = canvas.getContext('2d');
   if (!ctx) throw new Error('Canvas ist nicht verfügbar');
@@ -54,7 +54,7 @@ export async function paintAlbumPage(
     loadImage(imageAsset(template.file)),
     ...sources.map((source) => (source ? loadImage(source) : null)),
   ]);
-  if (signal.aborted) return;
+  if (signal?.aborted) return;
   ctx.drawImage(background, 0, 0, canvas.width, canvas.height);
   ctx.save();
   ctx.scale(canvas.width / gridWidth, canvas.height / gridHeight);

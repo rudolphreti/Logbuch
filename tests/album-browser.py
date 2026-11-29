@@ -1,6 +1,9 @@
 """Run against the app with Python Playwright and Chromium installed."""
+from base64 import b64decode
 import os
 import shutil
+import struct
+from zipfile import ZipFile
 
 from playwright.sync_api import expect, sync_playwright
 
@@ -18,6 +21,8 @@ with sync_playwright() as playwright:
     second = "Winterliche Piratenpost im verschneiten Hafen"
     dialog = page.get_by_role("dialog")
     rows = page.locator(".album-page-select")
+    zip_button = page.get_by_role("button", name="Alle Seiten als PNG-ZIP speichern")
+    expect(zip_button).to_be_disabled()
 
     page.get_by_role("button", name="Vorlagen ansehen").click()
     for template in (first, second, first):
@@ -73,5 +78,42 @@ with sync_playwright() as playwright:
     expect(page.get_by_text("Position 1.", exact=True)).to_have_count(1)
     cdp.send("Input.dispatchTouchEvent", {"type": "touchEnd", "touchPoints": []})
     expect(rows).to_have_text([f"1. {first}", f"2. {second}", f"3. {second}", f"4. {first}"])
+    # Give just one copy of a duplicated template a photo, then compare the ZIP
+    # with the existing single-page export at each position after reordering.
+    page.get_by_label("Albumname").fill("Klasse 4A")
+    rows.first.click()
+    photo = page.evaluate("""() => {
+      const canvas = document.createElement('canvas');
+      canvas.width = canvas.height = 10;
+      const ctx = canvas.getContext('2d');
+      ctx.fillStyle = 'red';
+      ctx.fillRect(0, 0, 10, 10);
+      return canvas.toDataURL().split(',')[1];
+    }""")
+    with page.expect_file_chooser() as chooser:
+        page.get_by_role("button", name="Foto 1 hinzufügen").click()
+    chooser.value.set_files({"name": "photo.png", "mimeType": "image/png", "buffer": b64decode(photo)})
+    expect(page.get_by_role("button", name="Foto 1 auswählen")).to_be_visible()
+    single = page.get_by_role("button", name="Seite als PNG speichern", exact=True)
+    expected_pngs = []
+    for row in rows.all():
+        row.click()
+        expect(single).to_be_enabled()
+        with page.expect_download() as download:
+            single.click()
+        expected_pngs.append(download.value.path().read_bytes())
+
+    with page.expect_download() as download:
+        zip_button.click()
+    assert download.value.suggested_filename == "Klasse-4A.zip"
+    with ZipFile(download.value.path()) as archive:
+        names = [f"Klasse-4A-seite-{i}.png" for i in range(1, 5)]
+        assert archive.namelist() == names
+        for name, expected_png in zip(names, expected_pngs):
+            png = archive.read(name)
+            assert png == expected_png
+            assert png[:8] == b"\x89PNG\r\n\x1a\n"
+            assert struct.unpack(">II", png[16:24]) == (1054, 1492)
+    assert expected_pngs[0] != expected_pngs[3], "Only the first copy includes the photo"
     assert not errors, errors
-    print("PASS ordered template batches, duplicates, mouse, touch and keyboard reorder, autosave")
+    print("PASS ordered template batches, duplicates, mouse, touch and keyboard reorder, autosave, single PNG and full ZIP export")

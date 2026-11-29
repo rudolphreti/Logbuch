@@ -28,6 +28,7 @@ import {
 } from './album-canvas';
 import { openAlbum, saveAlbum, type AlbumPage, type AlbumProject } from './album-storage';
 import { imageAsset } from './image-assets';
+import { albumFilename, canvasPNG, downloadAlbumFile, exportAlbumZIP } from './album-export';
 
 const templates = new Map(albumTemplates.map((template) => [template.name, template]));
 const initialProject: AlbumProject = { title: 'Unser Klassenfotoalbum', pages: [] };
@@ -40,6 +41,8 @@ export function Album() {
   const [loaded, setLoaded] = useState(false);
   const [storage, setStorage] = useState('Album wird geöffnet …');
   const [message, setMessage] = useState('');
+  const [exporting, setExporting] = useState(false);
+  const [exportMessage, setExportMessage] = useState('');
   const [pageId, setPageId] = useState<string>();
   const activePageId = useRef<string>(undefined);
   const [frame, setFrame] = useState<number>();
@@ -183,6 +186,24 @@ export function Album() {
     }
   }
 
+  async function downloadAlbum() {
+    const snapshot = projectRef.current;
+    const total = snapshot.pages.length;
+    if (!total || exporting) return;
+    setExporting(true);
+    setExportMessage(`Seiten werden vorbereitet: 0 / ${total}`);
+    try {
+      await exportAlbumZIP(snapshot, templates, (completed) =>
+        setExportMessage(`Seiten werden vorbereitet: ${completed} / ${total}`),
+      );
+      setExportMessage('ZIP-Download gestartet.');
+    } catch {
+      setExportMessage('Das Album konnte nicht als ZIP erstellt werden.');
+    } finally {
+      setExporting(false);
+    }
+  }
+
   return (
     <>
       <ModuleNav current="album" />
@@ -204,6 +225,17 @@ export function Album() {
               onChange={(event) => update({ ...project, title: event.currentTarget.value })}
             />
           </label>
+          <div className="album-export-all">
+            <button
+              type="button"
+              className="button button-primary"
+              disabled={exporting || project.pages.length === 0}
+              onClick={downloadAlbum}
+            >
+              Alle Seiten als PNG-ZIP speichern
+            </button>
+            <span role="status">{exportMessage}</span>
+          </div>
         </header>
         <div className="album-layout">
           <aside className="album-sidebar">
@@ -220,7 +252,9 @@ export function Album() {
             </div>
             <DndContext
               sensors={sensors}
-              collisionDetection={(args) => (args.pointerCoordinates ? pointerWithin(args) : closestCenter(args))}
+              collisionDetection={(args) =>
+                args.pointerCoordinates ? pointerWithin(args) : closestCenter(args)
+              }
               accessibility={{
                 screenReaderInstructions: {
                   draggable:
@@ -471,19 +505,14 @@ function AlbumEditor({ page, pageNumber, title, frame, selectFrame, choosePhoto,
     return () => controller.abort();
   }, [page, template]);
 
-  function download() {
-    const name = (title.trim() || 'Klassenfotoalbum').replace(/[^\p{L}\p{N}_-]+/gu, '-');
-    canvas.current?.toBlob((blob) => {
-      if (!blob) {
-        setError('Die PNG-Datei konnte nicht erstellt werden.');
-        return;
-      }
-      const link = document.createElement('a');
-      link.href = URL.createObjectURL(blob);
-      link.download = `${name}-seite-${pageNumber}.png`;
-      link.click();
-      setTimeout(() => URL.revokeObjectURL(link.href), 10000);
-    }, 'image/png');
+  async function download() {
+    if (!canvas.current) return;
+    try {
+      const png = await canvasPNG(canvas.current);
+      downloadAlbumFile(png, `${albumFilename(title)}-seite-${pageNumber}.png`);
+    } catch {
+      setError('Die PNG-Datei konnte nicht erstellt werden.');
+    }
   }
 
   return (

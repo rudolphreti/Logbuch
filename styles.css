@@ -59,3 +59,6 @@
 .album-template-queue button{margin-left:8px}
 .album-picker-actions{position:sticky;top:-1px;z-index:1;display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 0;background:#fffefa;font-size:13px}
 @media(pointer:coarse){.album-page-handle{min-width:44px;min-height:44px}}
+
+.album-export-all{display:grid;gap:6px;font-size:13px}
+.album-export-all [role=status]:empty{display:none}
